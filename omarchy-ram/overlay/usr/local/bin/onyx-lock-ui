@@ -128,6 +128,7 @@ class LockWindow(Gtk.Window):
         super().__init__()
         self.pin = ""
         self.pixbuf = None
+        self._bg_cache = None
         if os.path.exists(WALLPAPER):
             try:
                 self.pixbuf = GdkPixbuf.Pixbuf.new_from_file(WALLPAPER)
@@ -221,18 +222,30 @@ class LockWindow(Gtk.Window):
         self.connect("delete-event", lambda *_: True)
         self.show_all()
 
+    def _get_blurred_bg(self, w, h):
+        if self._bg_cache and self._bg_cache[0] == (w, h):
+            return self._bg_cache[1]
+        pw, ph = self.pixbuf.get_width(), self.pixbuf.get_height()
+        scale = max(w / pw, h / ph)
+        sw, sh = max(1, int(pw * scale)), max(1, int(ph * scale))
+        # Fast silky Gaussian-like blur via downscale + bilinear upscale (cached per size)
+        bw, bh = max(24, sw // 18), max(24, sh // 18)
+        small = self.pixbuf.scale_simple(bw, bh, GdkPixbuf.InterpType.BILINEAR)
+        mid = small.scale_simple(bw * 3, bh * 3, GdkPixbuf.InterpType.BILINEAR)
+        blurred = mid.scale_simple(sw, sh, GdkPixbuf.InterpType.BILINEAR)
+        self._bg_cache = ((w, h), blurred)
+        return blurred
+
     def _on_draw(self, widget, cr):
         alloc = widget.get_allocation()
         w, h = alloc.width, alloc.height
         if self.pixbuf and w > 0 and h > 0:
-            pw, ph = self.pixbuf.get_width(), self.pixbuf.get_height()
-            scale = max(w / pw, h / ph)
-            sw, sh = int(pw * scale), int(ph * scale)
-            scaled = self.pixbuf.scale_simple(sw, sh, GdkPixbuf.InterpType.BILINEAR)
-            Gdk.cairo_set_source_pixbuf(cr, scaled, (w - sw) / 2, (h - sh) / 2)
+            blurred = self._get_blurred_bg(w, h)
+            sw, sh = blurred.get_width(), blurred.get_height()
+            Gdk.cairo_set_source_pixbuf(cr, blurred, (w - sw) / 2, (h - sh) / 2)
             cr.paint()
             # Stock LockView.qml even dark scrim (darkens wallpaper, keeps colors)
-            cr.set_source_rgba(0.043, 0.045, 0.063, 0.70)
+            cr.set_source_rgba(0.043, 0.045, 0.063, 0.62)
             cr.rectangle(0, 0, w, h)
             cr.fill()
         else:
