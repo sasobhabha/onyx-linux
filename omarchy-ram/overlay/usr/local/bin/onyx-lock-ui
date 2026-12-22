@@ -27,7 +27,7 @@ EXPECTED = sys.stdin.readline().strip()
 if not EXPECTED:
     sys.exit(0)
 
-WALLPAPER = "/usr/share/omarchy/themes/tokyo-night/backgrounds/6-oma-cityscape.jpg"
+WALLPAPER = "/usr/share/omarchy/assets/0-liftoff-ipad-1536x2048.webp"
 BLUR_CACHE = "/var/cache/onyx-lock-bg.png"
 
 
