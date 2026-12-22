@@ -2,7 +2,7 @@
   border: none;
   border-radius: 0;
   font-family: "JetBrainsMono Nerd Font", "omarchy", monospace;
-  font-size: 13px;
+  font-size: 16px;
   min-height: 0;
 }
 
@@ -14,15 +14,15 @@ window#waybar {
 
 #custom-omarchy {
   font-family: "omarchy", "JetBrainsMono Nerd Font", monospace;
-  font-size: 16px;
+  font-size: 20px;
   color: #7aa2f7;
-  padding: 0 14px;
+  padding: 0 18px;
 }
 
 #clock {
   color: #c0caf5;
-  font-weight: 600;
-  padding: 0 10px;
+  font-weight: 700;
+  padding: 0 12px;
 }
 
 #wireplumber,
@@ -31,7 +31,7 @@ window#waybar {
 #battery,
 #custom-power {
   color: #a9b1d6;
-  padding: 0 9px;
+  padding: 0 12px;
 }
 
 #wireplumber.muted,
@@ -53,5 +53,5 @@ window#waybar {
 
 #custom-power {
   color: #c0caf5;
-  padding: 0 14px 0 9px;
+  padding: 0 18px 0 12px;
 }

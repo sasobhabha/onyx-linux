@@ -1,7 +1,7 @@
 {
   "layer": "top",
   "position": "top",
-  "height": 34,
+  "height": 44,
   "spacing": 0,
   "modules-left": ["custom/omarchy"],
   "modules-center": ["clock"],
@@ -20,11 +20,12 @@
     "format": "{icon}",
     "format-muted": "󰝟",
     "format-icons": ["󰕿", "󰖀", "󰕾"],
-    "on-click": "wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle",
+    "on-click": "/usr/local/bin/omarchy-settings sound &",
     "tooltip": false
   },
   "custom/bluetooth": {
     "format": "󰂯",
+    "on-click": "/usr/local/bin/omarchy-settings system &",
     "tooltip": false
   },
   "network": {
@@ -32,7 +33,7 @@
     "format-wifi": "{icon}",
     "format-icons": ["󰤟", "󰤢", "󰤥", "󰤨"],
     "format-disconnected": "󰤭",
-    "on-click": "foot -e sh -c 'ip addr show wlan0; echo; sudo wifi-connect; read -p \"Enter...\" _' &",
+    "on-click": "/usr/local/bin/omarchy-settings wifi &",
     "tooltip": false
   },
   "battery": {
@@ -47,6 +48,7 @@
     "format-plugged": "󰚥 {capacity}%",
     "format-full": "󰁹 100%",
     "format-icons": ["󰁺", "󰁻", "󰁼", "󰁽", "󰁾", "󰁿", "󰂀", "󰂁", "󰂂", "󰁹"],
+    "on-click": "/usr/local/bin/omarchy-settings system &",
     "tooltip": false
   },
   "custom/power": {

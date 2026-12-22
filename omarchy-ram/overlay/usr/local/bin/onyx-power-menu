@@ -2,10 +2,11 @@
 # Omarchy-A style Power / Quick Settings menu (triggered from top-right power icon).
 set -eu
 
-CHOICE=$(printf '󰅌  Clipboard History\n󰌾  Lock Screen\n󰃠  Cycle Brightness\n󰌌  Toggle Keyboard\n󰜉  Reboot\n⏻  Shutdown\n' | \
-	fuzzel --dmenu --prompt='⏻ ' --lines=6 --width=24)
+CHOICE=$(printf '󰒓  Omarchy Settings\n󰅌  Clipboard History\n󰌌  Toggle Keyboard\n󰃠  Cycle Brightness\n󰌾  Lock Screen\n󰜉  Reboot\n⏻  Shutdown\n' | \
+	fuzzel --dmenu --prompt='⏻ ' --lines=7 --width=26)
 
 case "$CHOICE" in
+	*Settings*)   /usr/local/bin/omarchy-settings & ;;
 	*Clipboard*)  /usr/local/bin/onyx-clip-menu ;;
 	*Lock*)       sudo /usr/local/bin/onyx-screen-toggle ;;
 	*Brightness*) sudo /usr/local/bin/onyx-brightness cycle ;;
