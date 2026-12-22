@@ -13,4 +13,4 @@ WPID=$(pgrep -f wvkbd-mobintl | head -n 1)
 [ -n "$WPID" ] && kill -USR1 "$WPID" 2>/dev/null || true
 
 printf '%s\n' "$EXPECT" | su -s /bin/sh tablet -c \
-  'export HOME=/home/tablet XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=wayland-0; exec /usr/local/bin/onyx-lock-ui'
+  'export PATH=/usr/local/bin:/usr/bin:/bin HOME=/home/tablet XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=wayland-0; exec /usr/local/bin/onyx-lock-ui'

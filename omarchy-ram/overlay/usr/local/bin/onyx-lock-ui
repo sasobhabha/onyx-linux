@@ -2,9 +2,9 @@
 """Stock Omarchy-A style fullscreen Wayland layer-shell PIN lockscreen for amazon-onyx.
 
 Matches desktop/shell/shell/plugins/lock/LockView.qml:
-- Fullscreen current wallpaper under an even dark scrim (rgba(11, 11, 16, 0.70))
+- Fullscreen dark Gaussian-blurred wallpaper (pre-rendered via Pillow, zero Cairo dependency)
 - Minimal top-right status cluster (Wi-Fi + accurate Battery %)
-- Lock icon (󰍁), bold 90px HH:MM clock, date line
+- Lock icon (󰍁), bold 92px HH:MM clock, date line
 - Minimal PIN dot slots + bare digit keypad (1..9, blank, 0, 󰭜) with no borders at rest
 - GtkLayerShell LAYER_OVERLAY + all edges anchored + exclusive keyboard
 """
@@ -14,63 +14,91 @@ import subprocess
 import sys
 import time
 
+os.environ["PATH"] = "/usr/local/bin:" + os.environ.get("PATH", "/usr/bin:/bin")
+
 import gi
 
 gi.require_version("Gdk", "3.0")
-gi.require_version("GdkPixbuf", "2.0")
 gi.require_version("Gtk", "3.0")
 gi.require_version("GtkLayerShell", "0.1")
-from gi.repository import Gdk, GdkPixbuf, GLib, Gtk, GtkLayerShell  # noqa: E402
+from gi.repository import Gdk, GLib, Gtk, GtkLayerShell  # noqa: E402
 
 EXPECTED = sys.stdin.readline().strip()
 if not EXPECTED:
     sys.exit(0)
 
 WALLPAPER = "/usr/share/omarchy/themes/tokyo-night/backgrounds/6-oma-cityscape.jpg"
+BLUR_CACHE = "/var/cache/onyx-lock-bg.png"
 
-CSS = b"""
-window {
+
+def ensure_blurred_wallpaper():
+    if os.path.exists(BLUR_CACHE):
+        return BLUR_CACHE
+    try:
+        from PIL import Image, ImageFilter
+
+        img = Image.open(WALLPAPER).convert("RGB")
+        img = img.resize((960, 1280), Image.Resampling.LANCZOS)
+        img = img.filter(ImageFilter.GaussianBlur(radius=28))
+        dark = Image.new("RGB", img.size, (10, 11, 16))
+        out = Image.blend(img, dark, 0.65)
+        tmp = "/tmp/onyx-lock-bg.png"
+        out.save(tmp, "PNG")
+        return tmp
+    except Exception:
+        return ""
+
+
+BG_PATH = ensure_blurred_wallpaper()
+BG_RULE = (
+    f'background-image: url("file://{BG_PATH}"); background-size: cover; background-position: center;'
+    if BG_PATH
+    else "background-image: none;"
+)
+
+CSS = f"""
+window {{
     background-color: #0b0b10;
-    background-image: none;
+    {BG_RULE}
     color: #c0caf5;
     font-family: "JetBrainsMono Nerd Font", monospace;
-}
-.status-bar {
+}}
+.status-bar {{
     color: #c0caf5;
     font-size: 14px;
     font-weight: 600;
-}
-.lock-icon {
+}}
+.lock-icon {{
     font-size: 18px;
     color: #c0caf5;
-}
-.clock {
+}}
+.clock {{
     font-size: 92px;
     font-weight: 700;
     color: #c0caf5;
-}
-.date {
+}}
+.date {{
     font-size: 16px;
     color: #a9b1d6;
     margin-bottom: 24px;
-}
-.dots {
+}}
+.dots {{
     font-size: 20px;
     letter-spacing: 14px;
     color: #c0caf5;
     margin-bottom: 6px;
-}
-.dots-error {
+}}
+.dots-error {{
     color: #f7768e;
-}
-.failure {
+}}
+.failure {{
     font-size: 14px;
     font-weight: 700;
     color: #f7768e;
     min-height: 28px;
     margin-bottom: 12px;
-}
-button.pin-key {
+}}
+button.pin-key {{
     background-color: transparent;
     background-image: none;
     box-shadow: none;
@@ -83,24 +111,24 @@ button.pin-key {
     font-weight: 500;
     min-width: 80px;
     min-height: 58px;
-}
-button.pin-key:hover {
+}}
+button.pin-key:hover {{
     background-color: rgba(192, 202, 245, 0.08);
     background-image: none;
-}
-button.pin-key:active {
+}}
+button.pin-key:active {{
     background-color: rgba(192, 202, 245, 0.18);
     background-image: none;
-}
-button.pin-spacer {
+}}
+button.pin-spacer {{
     background-color: transparent;
     background-image: none;
     box-shadow: none;
     border: none;
     min-width: 80px;
     min-height: 58px;
-}
-"""
+}}
+""".encode()
 
 
 def read_status():
@@ -127,13 +155,6 @@ class LockWindow(Gtk.Window):
     def __init__(self):
         super().__init__()
         self.pin = ""
-        self.pixbuf = None
-        self._bg_cache = None
-        if os.path.exists(WALLPAPER):
-            try:
-                self.pixbuf = GdkPixbuf.Pixbuf.new_from_file(WALLPAPER)
-            except Exception:
-                self.pixbuf = None
 
         GtkLayerShell.init_for_window(self)
         GtkLayerShell.set_layer(self, GtkLayerShell.Layer.OVERLAY)
@@ -153,13 +174,9 @@ class LockWindow(Gtk.Window):
             Gdk.Screen.get_default(), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
         )
 
-        self.set_app_paintable(True)
-        self.connect("draw", self._on_draw)
-
         overlay = Gtk.Overlay()
         self.add(overlay)
 
-        # Top-right status cluster (matching LockView.qml StatusCluster)
         self.status_cluster = Gtk.Label(label=read_status())
         self.status_cluster.get_style_context().add_class("status-bar")
         self.status_cluster.set_halign(Gtk.Align.END)
@@ -188,7 +205,6 @@ class LockWindow(Gtk.Window):
         self.failure_lbl = Gtk.Label(label="")
         self.failure_lbl.get_style_context().add_class("failure")
 
-        # Stock Omarchy-A bare keypad: 1-9, blank, 0, 󰭜 (no borders at rest)
         grid = Gtk.Grid(row_spacing=10, column_spacing=20)
         grid.set_halign(Gtk.Align.CENTER)
         rows = [
@@ -221,38 +237,6 @@ class LockWindow(Gtk.Window):
         self.connect("key-press-event", self._on_key)
         self.connect("delete-event", lambda *_: True)
         self.show_all()
-
-    def _get_blurred_bg(self, w, h):
-        if self._bg_cache and self._bg_cache[0] == (w, h):
-            return self._bg_cache[1]
-        pw, ph = self.pixbuf.get_width(), self.pixbuf.get_height()
-        scale = max(w / pw, h / ph)
-        sw, sh = max(1, int(pw * scale)), max(1, int(ph * scale))
-        # Fast silky Gaussian-like blur via downscale + bilinear upscale (cached per size)
-        bw, bh = max(24, sw // 18), max(24, sh // 18)
-        small = self.pixbuf.scale_simple(bw, bh, GdkPixbuf.InterpType.BILINEAR)
-        mid = small.scale_simple(bw * 3, bh * 3, GdkPixbuf.InterpType.BILINEAR)
-        blurred = mid.scale_simple(sw, sh, GdkPixbuf.InterpType.BILINEAR)
-        self._bg_cache = ((w, h), blurred)
-        return blurred
-
-    def _on_draw(self, widget, cr):
-        alloc = widget.get_allocation()
-        w, h = alloc.width, alloc.height
-        if self.pixbuf and w > 0 and h > 0:
-            blurred = self._get_blurred_bg(w, h)
-            sw, sh = blurred.get_width(), blurred.get_height()
-            Gdk.cairo_set_source_pixbuf(cr, blurred, (w - sw) / 2, (h - sh) / 2)
-            cr.paint()
-            # Stock LockView.qml even dark scrim (darkens wallpaper, keeps colors)
-            cr.set_source_rgba(0.043, 0.045, 0.063, 0.62)
-            cr.rectangle(0, 0, w, h)
-            cr.fill()
-        else:
-            cr.set_source_rgb(0.10, 0.11, 0.15)
-            cr.rectangle(0, 0, w, h)
-            cr.fill()
-        return False
 
     def _update_clock(self):
         self.clock_lbl.set_text(time.strftime("%H:%M"))
