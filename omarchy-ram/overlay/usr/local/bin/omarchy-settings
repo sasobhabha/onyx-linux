@@ -58,6 +58,9 @@ notebook > header tab:checked {
 }
 button.touch-btn {
     background-color: #292e42;
+    background-image: none;
+    box-shadow: none;
+    text-shadow: none;
     color: #c0caf5;
     border: 1px solid #414868;
     border-radius: 12px;
@@ -68,11 +71,15 @@ button.touch-btn {
 }
 button.touch-btn:active, button.accent-btn {
     background-color: #7aa2f7;
+    background-image: none;
     color: #1a1b26;
     border-color: #7aa2f7;
 }
 button.danger-btn {
     background-color: #2d1b24;
+    background-image: none;
+    box-shadow: none;
+    text-shadow: none;
     color: #f7768e;
     border: 1px solid #f7768e;
     border-radius: 12px;

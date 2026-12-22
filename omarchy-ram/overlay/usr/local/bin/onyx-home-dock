@@ -14,15 +14,20 @@ from gi.repository import Gdk, Gtk, GtkLayerShell  # noqa: E402
 CSS = b"""
 window, .dock-root {
     background-color: transparent;
+    background-image: none;
 }
 .dock-pill {
-    background-color: rgba(26, 27, 38, 0.90);
+    background-color: rgba(26, 27, 38, 0.94);
+    background-image: none;
     border: 1px solid #414868;
     border-radius: 22px;
     padding: 10px 16px;
 }
 button.dock-btn {
     background-color: transparent;
+    background-image: none;
+    box-shadow: none;
+    text-shadow: none;
     border: none;
     border-radius: 16px;
     color: #c0caf5;
@@ -31,10 +36,12 @@ button.dock-btn {
     padding: 6px;
 }
 button.dock-btn:hover {
-    background-color: rgba(122, 162, 247, 0.16);
+    background-color: rgba(122, 162, 247, 0.18);
+    background-image: none;
 }
 button.dock-btn:active {
     background-color: #7aa2f7;
+    background-image: none;
     color: #1a1b26;
 }
 .dock-icon {
