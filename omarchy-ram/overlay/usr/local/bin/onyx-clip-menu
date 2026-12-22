@@ -1,0 +1,10 @@
+#!/bin/sh
+# Touch-friendly clipboard history picker (copies selection and pastes into active window).
+set -eu
+
+PICK=$(cliphist list | fuzzel --dmenu --prompt='󰅌 ' --lines=8 --width=40)
+[ -n "$PICK" ] || exit 0
+printf '%s' "$PICK" | cliphist decode | wl-copy
+sleep 0.15
+# Paste into the previously focused window via Ctrl+Shift+V (terminal) or Ctrl+V fallback
+wtype -M ctrl -k v -m ctrl 2>/dev/null || true

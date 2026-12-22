@@ -148,6 +148,7 @@ export XDG_CONFIG_DIRS=\"\$HOME/.local/state/omarchy/xdg-config:\$session_config
   WAYLAND_DISPLAY=wayland-0 swaybg -i /usr/share/omarchy/themes/tokyo-night/backgrounds/6-oma-cityscape.jpg -m fill >/dev/null 2>&1 &
   WAYLAND_DISPLAY=wayland-0 waybar >/tmp/waybar.log 2>&1 &
   WAYLAND_DISPLAY=wayland-0 /usr/local/bin/onyx-home-dock >/tmp/onyx-dock.log 2>&1 &
+  WAYLAND_DISPLAY=wayland-0 /usr/local/bin/onyx-clipboard-daemon >/tmp/onyx-clip.log 2>&1 &
 ) &
 
 exec /usr/bin/labwc -m

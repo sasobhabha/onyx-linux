@@ -1,0 +1,21 @@
+#!/bin/sh
+# Wayland <-> X11 clipboard persistence & cliphist watcher for amazon-onyx.
+set -eu
+
+export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/1000}"
+export WAYLAND_DISPLAY="${WAYLAND_DISPLAY:-wayland-0}"
+export DISPLAY="${DISPLAY:-:0}"
+
+# Wait for Wayland socket if launched early in session startup.
+i=0
+while [ $i -lt 50 ] && [ ! -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" ]; do
+	sleep 0.1
+	i=$((i + 1))
+done
+
+exec wl-paste --type text --watch sh -c '
+	DATA=$(cat)
+	[ -n "$DATA" ] || exit 0
+	printf "%s" "$DATA" | cliphist store 2>/dev/null || true
+	printf "%s" "$DATA" | xclip -selection clipboard -in 2>/dev/null || true
+'
