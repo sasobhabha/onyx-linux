@@ -123,7 +123,7 @@ export MALLOC_TRIM_THRESHOLD_='65536'
 
 # Run first-theme setup if present in Omarchy A.
 [ -x /usr/libexec/arch-ipad-first-theme ] && /usr/libexec/arch-ipad-first-theme || true
-command -v omarchy-toggle-maximize-windows >/dev/null 2>&1 && omarchy-toggle-maximize-windows --apply || true
+# Keep window titlebars (iconify/max/close) visible even on maximized windows for touch multitasking.
 
 session_config=\"\$XDG_RUNTIME_DIR/omarchy-xdg-config\"
 mkdir -p \"\$session_config/labwc\"
