@@ -1,0 +1,100 @@
+#!/usr/bin/env python3
+"""Omarchy-A style floating Home Screen Dock (bottom layer, covered by open apps)."""
+import os
+import subprocess
+import sys
+
+import gi
+
+gi.require_version("Gtk", "3.0")
+gi.require_version("GtkLayerShell", "0.1")
+from gi.repository import Gdk, Gtk, GtkLayerShell  # noqa: E402
+
+CSS = b"""
+window, .dock-root {
+    background-color: transparent;
+}
+.dock-pill {
+    background-color: rgba(26, 27, 38, 0.88);
+    border: 1px solid #414868;
+    border-radius: 18px;
+    padding: 8px 14px;
+}
+button.dock-btn {
+    background-color: transparent;
+    border: none;
+    border-radius: 12px;
+    color: #c0caf5;
+    font-family: "JetBrainsMono Nerd Font", monospace;
+    font-size: 26px;
+    min-width: 54px;
+    min-height: 54px;
+    padding: 4px;
+}
+button.dock-btn:hover {
+    background-color: rgba(122, 162, 247, 0.16);
+    color: #7aa2f7;
+}
+button.dock-btn:active {
+    background-color: #7aa2f7;
+    color: #1a1b26;
+}
+"""
+
+ITEMS = [
+    ("󰉋", "Files", ["folio"]),
+    ("", "Terminal", ["foot"]),
+    ("󰈹", "Browser", ["firefox"]),
+    ("󰀻", "Apps", ["sh", "-c", "pkill fuzzel || fuzzel"]),
+    ("󰌌", "Keyboard", ["/usr/local/bin/toggle-kb"]),
+]
+
+
+def launch(cmd):
+    env = os.environ.copy()
+    env.setdefault("MOZ_ENABLE_WAYLAND", "1")
+    subprocess.Popen(cmd, env=env, start_new_session=True)
+
+
+def main():
+    win = Gtk.Window(type=Gtk.WindowType.TOPLEVEL)
+    win.set_decorated(False)
+    win.set_app_paintable(True)
+    screen = win.get_screen()
+    visual = screen.get_rgba_visual()
+    if visual:
+        win.set_visual(visual)
+
+    GtkLayerShell.init_for_window(win)
+    GtkLayerShell.set_layer(win, GtkLayerShell.Layer.BOTTOM)
+    GtkLayerShell.set_anchor(win, GtkLayerShell.Edge.BOTTOM, True)
+    GtkLayerShell.set_margin(win, GtkLayerShell.Edge.BOTTOM, 18)
+    GtkLayerShell.set_keyboard_mode(win, GtkLayerShell.KeyboardMode.NONE)
+    GtkLayerShell.set_namespace(win, "omarchy-home-dock")
+
+    provider = Gtk.CssProvider()
+    provider.load_from_data(CSS)
+    Gtk.StyleContext.add_provider_for_screen(
+        Gdk.Screen.get_default(), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
+    )
+
+    win.get_style_context().add_class("dock-root")
+
+    pill = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+    pill.get_style_context().add_class("dock-pill")
+    win.add(pill)
+
+    for glyph, tip, cmd in ITEMS:
+        btn = Gtk.Button(label=glyph)
+        btn.set_tooltip_text(tip)
+        btn.get_style_context().add_class("dock-btn")
+        btn.connect("clicked", lambda _b, c=cmd: launch(c))
+        pill.pack_start(btn, False, False, 0)
+
+    win.connect("destroy", Gtk.main_quit)
+    win.show_all()
+    Gtk.main()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

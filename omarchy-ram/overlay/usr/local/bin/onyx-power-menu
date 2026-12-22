@@ -1,0 +1,14 @@
+#!/bin/sh
+# Omarchy-A style Power / Quick Settings menu (triggered from top-right power icon).
+set -eu
+
+CHOICE=$(printf '󰌾  Lock Screen\n󰃠  Cycle Brightness\n󰌌  Toggle Keyboard\n󰜉  Reboot\n⏻  Shutdown\n' | \
+	fuzzel --dmenu --prompt='⏻ ' --lines=5 --width=24)
+
+case "$CHOICE" in
+	*Lock*)       sudo /usr/local/bin/onyx-screen-toggle ;;
+	*Brightness*) sudo /usr/local/bin/onyx-brightness cycle ;;
+	*Keyboard*)   /usr/local/bin/toggle-kb ;;
+	*Reboot*)     sudo reboot ;;
+	*Shutdown*)   sudo poweroff ;;
+esac

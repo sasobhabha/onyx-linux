@@ -1,0 +1,57 @@
+{
+  "layer": "top",
+  "position": "top",
+  "height": 34,
+  "spacing": 0,
+  "modules-left": ["custom/omarchy"],
+  "modules-center": ["clock"],
+  "modules-right": ["wireplumber", "custom/bluetooth", "network", "battery", "custom/power"],
+  "custom/omarchy": {
+    "format": "\ue900",
+    "on-click": "pkill fuzzel || /usr/local/bin/omarchy-touch-menu",
+    "tooltip": false
+  },
+  "clock": {
+    "format": "{:%H:%M}",
+    "format-alt": "{:%a %b %d  %H:%M}",
+    "tooltip": false
+  },
+  "wireplumber": {
+    "format": "{icon}",
+    "format-muted": "󰝟",
+    "format-icons": ["󰕿", "󰖀", "󰕾"],
+    "on-click": "wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle",
+    "tooltip": false
+  },
+  "custom/bluetooth": {
+    "format": "󰂯",
+    "tooltip": false
+  },
+  "network": {
+    "interface": "wlan0",
+    "format-wifi": "{icon}",
+    "format-icons": ["󰤟", "󰤢", "󰤥", "󰤨"],
+    "format-disconnected": "󰤭",
+    "on-click": "foot -e sh -c 'ip addr show wlan0; echo; sudo wifi-connect; read -p \"Enter...\" _' &",
+    "tooltip": false
+  },
+  "battery": {
+    "bat": "battery",
+    "interval": 10,
+    "states": {
+      "warning": 20,
+      "critical": 10
+    },
+    "format": "{icon} {capacity}%",
+    "format-charging": "󰂄 {capacity}%",
+    "format-plugged": "󰚥 {capacity}%",
+    "format-full": "󰁹 100%",
+    "format-icons": ["󰁺", "󰁻", "󰁼", "󰁽", "󰁾", "󰁿", "󰂀", "󰂁", "󰂂", "󰁹"],
+    "tooltip": false
+  },
+  "custom/power": {
+    "format": "⏻",
+    "on-click": "pkill fuzzel || /usr/local/bin/onyx-power-menu",
+    "tooltip": false
+  }
+}
