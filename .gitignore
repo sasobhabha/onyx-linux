@@ -14,3 +14,6 @@ __pycache__/
 
 omarchy-ram/*.zip
 omarchy-ram/*.tar.gz
+omarchy-ram/*.sha256
+omarchy-ram/mainline-out/
+omarchy-ram/fbkick-arm64
