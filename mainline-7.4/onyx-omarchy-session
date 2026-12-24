@@ -77,7 +77,7 @@ if [ "$USE_NATIVE_DRM" -eq 1 ]; then
 	if [ -n "$UDEVD" ] && ! pgrep -f udevd >/dev/null 2>&1; then
 		"$UDEVD" --daemon 2>/dev/null || true
 	fi
-	udevadm trigger --action=add --subsystem-match=input --subsystem-match=drm --subsystem-match=sound 2>/dev/null || true
+	udevadm trigger --action=add --subsystem-match=input --subsystem-match=drm --subsystem-match=sound --subsystem-match=video4linux --subsystem-match=media 2>/dev/null || true
 	udevadm settle --timeout=5 2>/dev/null || true
 	# Initialize MT8168 AFE + MT6357 routes so WirePlumber UCM2 discovers Speakers + Mic
 	if [ -e /dev/snd/controlC0 ]; then
@@ -118,6 +118,8 @@ if [ "$USE_NATIVE_DRM" -eq 1 ]; then
 	done
 
 	su -s /bin/sh "$USER_NAME" -c "
+export LANG='C.UTF-8'
+export SHELL='/bin/bash'
 export HOME='$USER_HOME'
 export USER='$USER_NAME'
 export PATH='/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin'
@@ -133,6 +135,7 @@ export WLR_NO_HARDWARE_CURSORS='1'
 export WLR_LIBINPUT_NO_DEVICES='1'
 [ -n '$DRM_CARD' ] && export WLR_DRM_DEVICES='$DRM_CARD'
 export WLR_RENDER_DRM_DEVICE='/dev/dri/renderD128'
+export QT_MEDIA_BACKEND='gstreamer'
 export QT_QPA_PLATFORM='wayland'
 export QT_QPA_PLATFORMTHEME='gtk3'
 export GTK_THEME='adw-gtk3-dark'
@@ -163,6 +166,7 @@ export XDG_CONFIG_DIRS=\"\$HOME/.local/state/omarchy/xdg-config:\$session_config
   WAYLAND_DISPLAY=wayland-0 /usr/local/bin/onyx-clipboard-daemon >/tmp/onyx-clip.log 2>&1 &
 ) &
 
+cd "$HOME"
 exec /usr/bin/labwc -m
 " >/var/log/omarchy-labwc.log 2>&1 &
 	LABWC_PID=$!
@@ -193,6 +197,8 @@ DISPLAY="$DISPLAY_NUM" xset s off -dpms 2>/dev/null || true
 DISPLAY="$DISPLAY_NUM" xhost "+si:localuser:$USER_NAME" 2>/dev/null || true
 
 su -s /bin/sh "$USER_NAME" -c "
+export LANG='C.UTF-8'
+export SHELL='/bin/bash'
 export HOME='$USER_HOME'
 export USER='$USER_NAME'
 export PATH='/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin'
@@ -209,6 +215,7 @@ export WLR_NO_HARDWARE_CURSORS='1'
 export WLR_LIBINPUT_NO_DEVICES='1'
 export LIBGL_ALWAYS_SOFTWARE='1'
 export QT_QUICK_BACKEND='software'
+export QT_MEDIA_BACKEND='gstreamer'
 export QT_QPA_PLATFORM='wayland'
 export QT_QPA_PLATFORMTHEME='gtk3'
 export GTK_THEME='adw-gtk3-dark'
@@ -244,6 +251,7 @@ export XDG_CONFIG_DIRS=\"\$HOME/.local/state/omarchy/xdg-config:\$session_config
   WAYLAND_DISPLAY=wayland-0 /usr/local/bin/onyx-clipboard-daemon >/tmp/onyx-clip.log 2>&1 &
 ) &
 
+cd "$HOME"
 exec /usr/bin/labwc -m
 " >/var/log/omarchy-labwc.log 2>&1 &
 LABWC_PID=$!
