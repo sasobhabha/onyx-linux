@@ -1,0 +1,11 @@
+[Unit]
+Description=MT8168 AFE + MT6357 ALSA UCM2 Audio Routing
+After=sound.target systemd-modules-load.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/sh -c 'alsaucm -c amazon-onyx reset >/dev/null 2>&1 || true; amixer -c 0 sset "INT ADDA O03_O04" on >/dev/null 2>&1 || true; amixer -c 0 sset "O03 I05" on >/dev/null 2>&1 || true; amixer -c 0 sset "O04 I06" on >/dev/null 2>&1 || true; amixer -c 0 sset "AIN Mux" "INT ADC" >/dev/null 2>&1 || true; amixer -c 0 sset "O09 I03" on >/dev/null 2>&1 || true; amixer -c 0 sset "O10 I04" on >/dev/null 2>&1 || true; amixer -c 0 sset "Mic Type Mux" ACC >/dev/null 2>&1 || true; amixer -c 0 sset "Headphone Left Source" DAC >/dev/null 2>&1 || true; amixer -c 0 sset "Headphone Right Source" DAC >/dev/null 2>&1 || true; amixer -c 0 sset "Headphone" 10,10 >/dev/null 2>&1 || true; amixer -c 0 sset "Speaker" on >/dev/null 2>&1 || true'
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,13 @@
+[Unit]
+Description=MT6631 CONNSYS MCU & Wi-Fi Initialization
+After=systemd-modules-load.service systemd-udevd.service NetworkManager.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+TimeoutStartSec=240
+Environment=WMTBOOT_SKIP_CLEANUP=1
+ExecStart=/bin/sh -c 'timeout 180 /usr/local/bin/wmtboot init 0x23 && sleep 2 && timeout 60 /usr/local/bin/wmtboot on; i=0; while [ $i -lt 60 ] && [ ! -e /sys/class/net/wlan0 ]; do sleep 0.5; i=$((i+1)); done; if [ -e /sys/class/net/wlan0 ]; then iw dev wlan0 set power_save on 2>/dev/null || true; udevadm trigger --action=add --subsystem-match=net 2>/dev/null || true; nmcli device set wlan0 managed yes 2>/dev/null || true; fi'
+
+[Install]
+WantedBy=multi-user.target

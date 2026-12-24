@@ -1,0 +1,21 @@
+#!/bin/sh
+set -e
+modprobe libcomposite 2>/dev/null || true
+modprobe usb_f_ncm 2>/dev/null || true
+mountpoint -q /sys/kernel/config || mount -t configfs none /sys/kernel/config 2>/dev/null || true
+G=/sys/kernel/config/usb_gadget/g1
+if [ ! -d "$G" ]; then
+  mkdir -p "$G" "$G/strings/0x409" "$G/configs/c.1/strings/0x409" "$G/functions/ncm.usb0"
+  echo 0x18d1 > "$G/idVendor"
+  echo 0xd001 > "$G/idProduct"
+  echo "0123456789" > "$G/strings/0x409/serialnumber"
+  echo "Amazon" > "$G/strings/0x409/manufacturer"
+  echo "Fire HD 8 Linux 7.4" > "$G/strings/0x409/product"
+  echo "NCM" > "$G/configs/c.1/strings/0x409/configuration"
+  ln -sf "$G/functions/ncm.usb0" "$G/configs/c.1/ncm.usb0"
+  UDC=$(ls /sys/class/udc | head -n 1)
+  [ -n "$UDC" ] && echo "$UDC" > "$G/UDC"
+fi
+sleep 0.5
+ip link set usb0 up 2>/dev/null || true
+ip addr replace 172.16.42.1/24 dev usb0 2>/dev/null || true
