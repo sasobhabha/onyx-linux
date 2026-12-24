@@ -51,6 +51,19 @@ mount -t ext4 "$DATA_DEV" /mnt/omarchy || abort "failed to mount userdata"
 ui_print "- Extracting Omarchy A 0.6.3-2 + Linux 7.4 rootfs (this takes 2-4 min)..."
 unzip -p "$ZIPFILE" rootfs.tar.gz | tar -xzpf - -C /mnt/omarchy || abort "failed to extract rootfs.tar.gz"
 
+ui_print "- Applying latest Linux 7.4 systemd + stock Omarchy-A overlay..."
+unzip -p "$ZIPFILE" overlay.tar.gz | tar -xzpf - -C /mnt/omarchy || true
+rm -f /mnt/omarchy/usr/local/bin/omarchy-settings /mnt/omarchy/usr/local/bin/bwrap \
+      /mnt/omarchy/etc/systemd/system/multi-user.target.wants/sshd.service \
+      /mnt/omarchy/etc/runlevels/default/usb-shell
+[ -f /mnt/omarchy/usr/share/omarchy/labwc-rc.xml ] && cp -f /mnt/omarchy/usr/share/omarchy/labwc-rc.xml /mnt/omarchy/home/tablet/.config/labwc/rc.xml
+# Enable Panfrost + mediatek-drm in stock arch-ipad-login-session
+if [ -f /mnt/omarchy/usr/libexec/arch-ipad-login-session ] && ! grep -q "panfrost" /mnt/omarchy/usr/libexec/arch-ipad-login-session; then
+    sed -i 's|driver == apple-sgx \]\]|driver == apple-sgx || $driver == panfrost ]]|' /mnt/omarchy/usr/libexec/arch-ipad-login-session
+    sed -i 's|gpu_icd=/usr/lib/dri/apple_sgx_dri.so|gpu_icd=/usr/lib/dri/apple_sgx_dri.so\n  elif [[ $gpu_driver == panfrost ]]; then\n    gpu_icd=/usr/lib/dri/panfrost_dri.so|' /mnt/omarchy/usr/libexec/arch-ipad-login-session
+    sed -i 's|export QT_QPA_PLATFORM=wayland|export QT_QPA_PLATFORM=wayland QT_MEDIA_BACKEND=gstreamer LANG=C.UTF-8|' /mnt/omarchy/usr/libexec/arch-ipad-login-session
+fi
+
 mkdir -p /mnt/omarchy/proc /mnt/omarchy/sys /mnt/omarchy/dev /mnt/omarchy/run /mnt/omarchy/tmp /mnt/omarchy/var/tmp /mnt/omarchy/var/log
 chmod 1777 /mnt/omarchy/tmp /mnt/omarchy/var/tmp
 

@@ -4,9 +4,12 @@ Target: Amazon Fire HD 8 Plus (2020, 10th Gen, amazon-onyx, MT8168, 3 GiB RAM, d
 Contents:
   - boot.img         : Chainloaded U-Boot (3 GiB dvt) for /dev/mmcblk0p14 (boot)
   - rootfs.tar.gz    : Sanitized Arch Linux ARM + stock Omarchy A 0.6.3-2 rootfs
-                       with Linux 7.4.0-onyx-omarchy, Panfrost Mali-G52 GPU,
+                       with Linux 7.4.0-onyx-omarchy, stock systemd PID 1,
+                       greetd, omarchy-powerd, systemd-timesyncd, Panfrost Mali-G52 GPU,
                        ALSA UCM2 + PipeWire audio, BlueZ 5.88 BT, MT6631 Wi-Fi,
-                       and OpenRC services (all personal Wi-Fi/SSH/Tailscale keys stripped)
+                       and dual GC2375H cameras (all personal Wi-Fi/SSH/Tailscale keys stripped)
+  - overlay.tar.gz   : Latest systemd units, modules-load, extlinux.conf, PAM lock,
+                       udev camera/accel rules, and stock Omarchy-A config overlay
   - META-INF/...     : TWRP-flashable update-binary installer
 
 Option 1 — Flash in TWRP Recovery:
