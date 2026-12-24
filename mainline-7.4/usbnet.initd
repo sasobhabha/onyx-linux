@@ -1,0 +1,51 @@
+#!/sbin/openrc-run
+description="USB gadget networking (172.16.42.1/24) and host NAT default route"
+
+depend() {
+	need localmount
+	before networkmanager omarchy-session sshd
+}
+
+start() {
+	ebegin "Configuring usb0 (172.16.42.1/24)"
+	ip link set lo up 2>/dev/null || true
+	# On mainline 7.4 (direct rootfs boot without initramfs), create configfs NCM gadget if usb0 is absent
+	if ! ip link show usb0 >/dev/null 2>&1; then
+		mount -t configfs none /sys/kernel/config 2>/dev/null || true
+		G=/sys/kernel/config/usb_gadget/g1
+		if [ -d /sys/kernel/config/usb_gadget ] && [ ! -d "$G" ]; then
+			mkdir -p "$G" "$G/strings/0x409" "$G/configs/c.1/strings/0x409" 2>/dev/null || true
+			echo 0x18d1 > "$G/idVendor" 2>/dev/null || true
+			echo 0xd001 > "$G/idProduct" 2>/dev/null || true
+			echo "onyx-7.4" > "$G/strings/0x409/serialnumber" 2>/dev/null || true
+			echo "Amazon" > "$G/strings/0x409/manufacturer" 2>/dev/null || true
+			echo "Fire HD 8 Linux 7.4" > "$G/strings/0x409/product" 2>/dev/null || true
+			if mkdir -p "$G/functions/ncm.usb0" 2>/dev/null; then
+				echo "NCM" > "$G/configs/c.1/strings/0x409/configuration" 2>/dev/null || true
+				ln -sf "$G/functions/ncm.usb0" "$G/configs/c.1/" 2>/dev/null || true
+			fi
+			for _ in $(seq 1 30); do
+				UDC=$(ls /sys/class/udc 2>/dev/null | head -n 1)
+				[ -n "$UDC" ] && break
+				sleep 0.2
+			done
+			[ -n "${UDC:-}" ] && echo "$UDC" > "$G/UDC" 2>/dev/null || true
+		fi
+		for _ in $(seq 1 20); do
+			ip link show usb0 >/dev/null 2>&1 && break
+			sleep 0.2
+		done
+	fi
+	if ip link show usb0 >/dev/null 2>&1; then
+		ip link set usb0 up 2>/dev/null || true
+		ip addr del 172.16.42.1/16 dev usb0 2>/dev/null || true
+		ip addr replace 172.16.42.1/24 dev usb0 2>/dev/null || true
+		[ -s /etc/resolv.conf ] || printf 'nameserver 1.1.1.1\nnameserver 9.9.9.9\n' > /etc/resolv.conf
+	fi
+	eend 0
+}
+
+stop() {
+	ebegin "Removing USB default route"
+	eend 0
+}

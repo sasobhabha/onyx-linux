@@ -1,0 +1,295 @@
+#!/usr/bin/env python3
+"""Stock Omarchy-A style fullscreen Wayland layer-shell PIN lockscreen for amazon-onyx.
+
+Matches desktop/shell/shell/plugins/lock/LockView.qml:
+- Fullscreen dark Gaussian-blurred wallpaper (pre-rendered via Pillow, zero Cairo dependency)
+- Minimal top-right status cluster (Wi-Fi + accurate Battery %)
+- Lock icon (󰍁), bold 92px HH:MM clock, date line
+- Minimal PIN dot slots + bare digit keypad (1..9, blank, 0, 󰭜) with no borders at rest
+- GtkLayerShell LAYER_OVERLAY + all edges anchored + exclusive keyboard
+"""
+import hashlib
+import os
+import subprocess
+import sys
+import time
+
+os.environ["PATH"] = "/usr/local/bin:" + os.environ.get("PATH", "/usr/bin:/bin")
+
+import gi
+
+gi.require_version("Gdk", "3.0")
+gi.require_version("Gtk", "3.0")
+gi.require_version("GtkLayerShell", "0.1")
+from gi.repository import Gdk, GLib, Gtk, GtkLayerShell  # noqa: E402
+
+EXPECTED = sys.stdin.readline().strip()
+if not EXPECTED:
+    sys.exit(0)
+
+WALLPAPER = "/usr/share/omarchy/assets/0-liftoff-ipad-1536x2048.webp"
+BLUR_CACHE = "/var/cache/onyx-lock-bg.png"
+
+
+def ensure_blurred_wallpaper():
+    if os.path.exists(BLUR_CACHE):
+        return BLUR_CACHE
+    try:
+        from PIL import Image, ImageFilter
+
+        img = Image.open(WALLPAPER).convert("RGB")
+        img = img.resize((960, 1280), Image.Resampling.LANCZOS)
+        img = img.filter(ImageFilter.GaussianBlur(radius=28))
+        dark = Image.new("RGB", img.size, (10, 11, 16))
+        out = Image.blend(img, dark, 0.65)
+        tmp = "/tmp/onyx-lock-bg.png"
+        out.save(tmp, "PNG")
+        return tmp
+    except Exception:
+        return ""
+
+
+BG_PATH = ensure_blurred_wallpaper()
+BG_RULE = (
+    f'background-image: url("file://{BG_PATH}"); background-size: cover; background-position: center;'
+    if BG_PATH
+    else "background-image: none;"
+)
+
+CSS = f"""
+window {{
+    background-color: #0b0b10;
+    {BG_RULE}
+    color: #c0caf5;
+    font-family: "JetBrainsMono Nerd Font", monospace;
+}}
+.status-bar {{
+    color: #c0caf5;
+    font-size: 14px;
+    font-weight: 600;
+}}
+.lock-icon {{
+    font-size: 18px;
+    color: #c0caf5;
+}}
+.clock {{
+    font-size: 92px;
+    font-weight: 700;
+    color: #c0caf5;
+}}
+.date {{
+    font-size: 16px;
+    color: #a9b1d6;
+    margin-bottom: 24px;
+}}
+.dots {{
+    font-size: 20px;
+    letter-spacing: 14px;
+    color: #c0caf5;
+    margin-bottom: 6px;
+}}
+.dots-error {{
+    color: #f7768e;
+}}
+.failure {{
+    font-size: 14px;
+    font-weight: 700;
+    color: #f7768e;
+    min-height: 28px;
+    margin-bottom: 12px;
+}}
+button.pin-key {{
+    background-color: transparent;
+    background-image: none;
+    box-shadow: none;
+    text-shadow: none;
+    border: none;
+    border-radius: 12px;
+    color: #c0caf5;
+    font-family: "JetBrainsMono Nerd Font", monospace;
+    font-size: 26px;
+    font-weight: 500;
+    min-width: 80px;
+    min-height: 58px;
+}}
+button.pin-key:hover {{
+    background-color: rgba(192, 202, 245, 0.08);
+    background-image: none;
+}}
+button.pin-key:active {{
+    background-color: rgba(192, 202, 245, 0.18);
+    background-image: none;
+}}
+button.pin-spacer {{
+    background-color: transparent;
+    background-image: none;
+    box-shadow: none;
+    border: none;
+    min-width: 80px;
+    min-height: 58px;
+}}
+""".encode()
+
+
+def read_status():
+    cap = ""
+    stat = ""
+    try:
+        cap = open("/sys/class/power_supply/battery/capacity").read().strip()
+        stat = open("/sys/class/power_supply/battery/status").read().strip()
+    except OSError:
+        pass
+    bat_ic = "󰂄" if stat == "Charging" else "󰁹"
+    bat_str = f"{bat_ic} {cap}%" if cap and cap != "-1" else ""
+    wifi_ok = False
+    try:
+        out = subprocess.check_output(["ip", "-4", "addr", "show", "wlan0"], stderr=subprocess.DEVNULL, text=True)
+        wifi_ok = "inet " in out
+    except Exception:
+        pass
+    wifi_str = "󰤨" if wifi_ok else "󰤭"
+    return f"{wifi_str}   {bat_str}".strip()
+
+
+class LockWindow(Gtk.Window):
+    def __init__(self):
+        super().__init__()
+        self.pin = ""
+
+        GtkLayerShell.init_for_window(self)
+        GtkLayerShell.set_layer(self, GtkLayerShell.Layer.OVERLAY)
+        GtkLayerShell.set_exclusive_zone(self, -1)
+        GtkLayerShell.set_keyboard_mode(self, GtkLayerShell.KeyboardMode.EXCLUSIVE)
+        for edge in (
+            GtkLayerShell.Edge.TOP,
+            GtkLayerShell.Edge.BOTTOM,
+            GtkLayerShell.Edge.LEFT,
+            GtkLayerShell.Edge.RIGHT,
+        ):
+            GtkLayerShell.set_anchor(self, edge, True)
+
+        provider = Gtk.CssProvider()
+        provider.load_from_data(CSS)
+        Gtk.StyleContext.add_provider_for_screen(
+            Gdk.Screen.get_default(), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
+        )
+
+        overlay = Gtk.Overlay()
+        self.add(overlay)
+
+        self.status_cluster = Gtk.Label(label=read_status())
+        self.status_cluster.get_style_context().add_class("status-bar")
+        self.status_cluster.set_halign(Gtk.Align.END)
+        self.status_cluster.set_valign(Gtk.Align.START)
+        self.status_cluster.set_margin_top(14)
+        self.status_cluster.set_margin_end(20)
+        overlay.add_overlay(self.status_cluster)
+
+        outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        outer.set_halign(Gtk.Align.CENTER)
+        outer.set_valign(Gtk.Align.CENTER)
+
+        lock_ic = Gtk.Label(label="󰍁")
+        lock_ic.get_style_context().add_class("lock-icon")
+
+        self.clock_lbl = Gtk.Label()
+        self.clock_lbl.get_style_context().add_class("clock")
+        self.date_lbl = Gtk.Label()
+        self.date_lbl.get_style_context().add_class("date")
+        self._update_clock()
+        GLib.timeout_add_seconds(5, self._update_clock)
+
+        self.dots_lbl = Gtk.Label(label="○ ○ ○ ○")
+        self.dots_lbl.get_style_context().add_class("dots")
+
+        self.failure_lbl = Gtk.Label(label="")
+        self.failure_lbl.get_style_context().add_class("failure")
+
+        grid = Gtk.Grid(row_spacing=10, column_spacing=20)
+        grid.set_halign(Gtk.Align.CENTER)
+        rows = [
+            ["1", "2", "3"],
+            ["4", "5", "6"],
+            ["7", "8", "9"],
+            ["", "0", "󰭜"],
+        ]
+        for r, row in enumerate(rows):
+            for c, label in enumerate(row):
+                if label == "":
+                    sp = Gtk.Button(label="")
+                    sp.set_sensitive(False)
+                    sp.get_style_context().add_class("pin-spacer")
+                    grid.attach(sp, c, r, 1, 1)
+                else:
+                    btn = Gtk.Button(label=label)
+                    btn.get_style_context().add_class("pin-key")
+                    btn.connect("clicked", self._on_btn, label)
+                    grid.attach(btn, c, r, 1, 1)
+
+        outer.pack_start(lock_ic, False, False, 0)
+        outer.pack_start(self.clock_lbl, False, False, 0)
+        outer.pack_start(self.date_lbl, False, False, 0)
+        outer.pack_start(self.dots_lbl, False, False, 0)
+        outer.pack_start(self.failure_lbl, False, False, 0)
+        outer.pack_start(grid, False, False, 0)
+        overlay.add(outer)
+
+        self.connect("key-press-event", self._on_key)
+        self.connect("delete-event", lambda *_: True)
+        self.show_all()
+
+    def _update_clock(self):
+        self.clock_lbl.set_text(time.strftime("%H:%M"))
+        self.date_lbl.set_text(time.strftime("%A, %-d %B"))
+        self.status_cluster.set_text(read_status())
+        return True
+
+    def _refresh_dots(self, error=False):
+        n = len(self.pin)
+        filled = "● " * n
+        empty = "○ " * max(0, 4 - n)
+        self.dots_lbl.set_text((filled + empty).strip())
+        ctx = self.dots_lbl.get_style_context()
+        if error:
+            ctx.add_class("dots-error")
+        else:
+            ctx.remove_class("dots-error")
+
+    def _check_pin(self):
+        if hashlib.sha256((self.pin + "\n").encode()).hexdigest() == EXPECTED:
+            Gtk.main_quit()
+            return
+        if len(self.pin) >= 4:
+            self.failure_lbl.set_text("Wrong PIN")
+            self.pin = ""
+            self._refresh_dots(error=True)
+
+    def _on_btn(self, _btn, label):
+        if label == "󰭜":
+            self.pin = self.pin[:-1]
+            self.failure_lbl.set_text("")
+            self._refresh_dots()
+        elif label.isdigit():
+            self.failure_lbl.set_text("")
+            self.pin += label
+            self._refresh_dots()
+            self._check_pin()
+
+    def _on_key(self, _win, ev):
+        key = Gdk.keyval_name(ev.keyval) or ""
+        if key == "BackSpace":
+            self._on_btn(None, "󰭜")
+        elif key == "Escape":
+            self.pin = ""
+            self.failure_lbl.set_text("")
+            self._refresh_dots()
+        elif len(key) == 1 and key.isdigit():
+            self._on_btn(None, key)
+        elif key.startswith("KP_") and len(key) == 4 and key[3].isdigit():
+            self._on_btn(None, key[3])
+        return True
+
+
+if __name__ == "__main__":
+    LockWindow()
+    Gtk.main()

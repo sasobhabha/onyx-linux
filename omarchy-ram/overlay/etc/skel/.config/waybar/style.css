@@ -1,0 +1,95 @@
+* {
+  border: none;
+  border-radius: 0;
+  background-image: none;
+  box-shadow: none;
+  text-shadow: none;
+  font-family: "JetBrainsMono Nerd Font", "omarchy", monospace;
+  font-size: 16px;
+  min-height: 0;
+}
+
+window#waybar {
+  background-color: #1a1b26;
+  background-image: none;
+  color: #c0caf5;
+  border-bottom: 1px solid #24283b;
+}
+
+#custom-omarchy,
+#clock,
+#wireplumber,
+#custom-bluetooth,
+#network,
+#battery,
+#custom-power {
+  background-color: transparent;
+  background-image: none;
+}
+
+#custom-omarchy {
+  font-family: "omarchy", "JetBrainsMono Nerd Font", monospace;
+  font-size: 20px;
+  color: #7aa2f7;
+  padding: 0 18px;
+}
+
+#taskbar {
+  background-color: transparent;
+  padding: 0 4px;
+}
+
+#taskbar button {
+  background-color: transparent;
+  background-image: none;
+  box-shadow: none;
+  border-radius: 8px;
+  padding: 0 10px;
+  margin: 4px 2px;
+}
+
+#taskbar button.active {
+  background-color: #292e42;
+  border-bottom: 2px solid #7aa2f7;
+}
+
+#taskbar button.minimized {
+  opacity: 0.45;
+}
+
+#clock {
+  color: #c0caf5;
+  font-weight: 700;
+  padding: 0 12px;
+}
+
+#wireplumber,
+#custom-bluetooth,
+#network,
+#battery,
+#custom-power {
+  color: #c0caf5;
+  padding: 0 12px;
+}
+
+#wireplumber.muted,
+#network.disconnected {
+  color: #565f89;
+}
+
+#battery.charging {
+  color: #9ece6a;
+}
+
+#battery.warning:not(.charging) {
+  color: #e0af68;
+}
+
+#battery.critical:not(.charging) {
+  color: #f7768e;
+}
+
+#custom-power {
+  color: #c0caf5;
+  padding: 0 18px 0 12px;
+}

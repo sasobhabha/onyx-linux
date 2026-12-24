@@ -1,0 +1,118 @@
+#!/usr/bin/env python3
+"""Accurate Li-ion OCV battery gauge daemon for Amazon Fire HD 8 (2020, onyx).
+
+MediaTek MT6357 GM3.0 leaves /sys/class/power_supply/battery/capacity at -1
+without Android's userspace fuelgauged. Writing the computed SOC (0..100) to
+/sys/devices/platform/battery/UI_SOC updates capacity system-wide.
+"""
+import os
+import time
+
+PSY = "/sys/class/power_supply/battery"
+PLAT = "/sys/devices/platform/battery"
+UI_SOC = os.path.join(PLAT, "UI_SOC")
+FG_DISABLE = os.path.join(PLAT, "FG_daemon_disable")
+CON0_SOC = os.path.join(PLAT, "con0_soc")
+
+# 4.35V HV Li-ion ATL cell OCV (V) -> SOC (%)
+OCV_TABLE = [
+    (3.30, 0.0),
+    (3.55, 5.0),
+    (3.65, 10.0),
+    (3.70, 20.0),
+    (3.74, 30.0),
+    (3.78, 40.0),
+    (3.82, 50.0),
+    (3.87, 60.0),
+    (3.94, 70.0),
+    (4.02, 80.0),
+    (4.12, 90.0),
+    (4.22, 96.0),
+    (4.30, 99.0),
+    (4.35, 100.0),
+]
+
+R_INT_OHM = 0.08
+
+
+def read_text(path, default=""):
+    try:
+        with open(path) as f:
+            return f.read().strip()
+    except OSError:
+        return default
+
+
+def read_int(path, default=0):
+    try:
+        return int(read_text(path))
+    except ValueError:
+        return default
+
+
+def ocv_to_soc(v_ocv):
+    if v_ocv <= OCV_TABLE[0][0]:
+        return 0.0
+    if v_ocv >= OCV_TABLE[-1][0]:
+        return 100.0
+    for i in range(len(OCV_TABLE) - 1):
+        v0, s0 = OCV_TABLE[i]
+        v1, s1 = OCV_TABLE[i + 1]
+        if v0 <= v_ocv <= v1:
+            return s0 + (v_ocv - v0) / (v1 - v0) * (s1 - s0)
+    return 100.0
+
+
+def sample_soc():
+    v_now = read_int(os.path.join(PSY, "voltage_now"), 0) / 1e6
+    i_now = read_int(os.path.join(PSY, "current_now"), 0) / 1e6
+    status = read_text(os.path.join(PSY, "status"), "Discharging")
+    if v_now <= 2.5:
+        return None
+    # Positive current_now = charging on onyx MT6357; subtract IR drop to estimate OCV
+    v_ocv = v_now - (i_now * R_INT_OHM)
+    if status == "Full" or (status == "Charging" and v_ocv >= 4.33 and abs(i_now) < 0.12):
+        return 100.0
+    return max(0.0, min(100.0, ocv_to_soc(v_ocv)))
+
+
+def write_soc(pct):
+    val = max(0, min(100, int(round(pct))))
+    try:
+        with open(UI_SOC, "w") as f:
+            f.write(f"{val}\n")
+    except OSError:
+        pass
+
+
+def main():
+    try:
+        with open(FG_DISABLE, "w") as f:
+            f.write("0\n")
+    except OSError:
+        pass
+
+    smoothed = None
+    boot_soc = read_int(CON0_SOC, -1)
+    est = sample_soc()
+    if est is not None:
+        if 1 <= boot_soc <= 100 and abs(boot_soc - est) <= 15:
+            smoothed = float(boot_soc)
+        else:
+            smoothed = est
+        write_soc(smoothed)
+
+    while True:
+        time.sleep(10)
+        est = sample_soc()
+        if est is None:
+            continue
+        if smoothed is None:
+            smoothed = est
+        else:
+            smoothed = 0.75 * smoothed + 0.25 * est
+        write_soc(smoothed)
+
+
+if __name__ == "__main__":
+    main()

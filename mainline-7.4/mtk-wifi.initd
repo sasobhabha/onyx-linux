@@ -1,0 +1,71 @@
+#!/sbin/openrc-run
+description="MediaTek MT6631 (CONSYS) Wi-Fi + mainline 7.4 hardware modules"
+
+depend() {
+	need localmount
+	after bootmisc modules
+	before net networkmanager wpa_supplicant omarchy-session
+}
+
+start() {
+	KREL=$(uname -r)
+	case "$KREL" in
+		4.14.*)
+			V=""
+			for d in /lib/modules/$KREL/vendor /lib/modules/*/vendor; do
+				if [ -e "$d/wmt_drv.ko" ]; then V=$d; break; fi
+			done
+			[ -n "$V" ] || { eerror "wmt_drv.ko not found"; return 1; }
+			insmod "$V/wmt_drv.ko" 2>/dev/null || true
+			[ -s /lib/firmware/wifi.cfg ] || echo "# pmOS defaults" > /lib/firmware/wifi.cfg
+			[ -s /lib/firmware/txpowerctrl.cfg ] || echo "# pmOS defaults" > /lib/firmware/txpowerctrl.cfg
+			[ -e /lib/firmware/WIFI_RAM_CODE_soc1_0_1a_1 ] || ln -sf WIFI_RAM_CODE_soc1_0_1a_1.bin /lib/firmware/WIFI_RAM_CODE_soc1_0_1a_1
+			[ -s /lib/firmware/mtsoc1_0_patch_e1_hdr.bin ] || cp -f /lib/firmware/soc1_0_patch_mcu_1a_1_hdr.bin /lib/firmware/mtsoc1_0_patch_e1_hdr.bin
+			[ -e "$V/onyx_shim.ko" ] && insmod "$V/onyx_shim.ko" 2>/dev/null || true
+			insmod "$V/wmt_chrdev_wifi.ko" 2>/dev/null || true
+			insmod "$V/wlan_drv_gen4m.ko" 2>/dev/null || true
+			;;
+		*)
+			ebegin "Loading Linux 7.4 hardware modules (DRM, Panfrost, Touch, MT6370, MT6631)"
+			for m in mt6370 mt6370-regulator mt6370-backlight mt6370-charger tcpci_mt6370 \
+			         mt6357-battery phy-mtk-mipi-dsi-drv mt6370-adc mt6359-auxadc snd-soc-mt8365-pcm snd-soc-mt6357 mt8365-mt6357 mt6357-accdet panel-jadard-jd9365da-h3 mediatek-drm \
+			         panfrost i2c-mux-pinctrl phy-mtk-mipi-csi-0-5 mtk-seninf mtk-camsv gc02m1 gc2375h goodix_ts bmc150_accel_i2c mc3416 mt6779-keypad \
+			         onyx_conn_plat btif_drv connadp wmt_drv wmt_chrdev_wifi wlan_drv_gen4m bt_drv; do
+				modprobe "$m" 2>/dev/null || true
+			done
+			eend 0
+			;;
+	esac
+
+	ebegin "Starting connectivity MCU init (background)"
+	(
+		WMTBOOT_SKIP_CLEANUP=1 timeout 180 wmtboot init 0x23
+		sleep 2
+		timeout 60 wmtboot on
+		i=0
+		while [ $i -lt 60 ] && [ ! -e /sys/class/net/wlan0 ]; do
+			sleep 0.5
+			i=$((i + 1))
+		done
+		if [ -e /sys/class/net/wlan0 ]; then
+			echo "wlan0 registered" > /dev/kmsg
+			iw dev wlan0 set power_save on 2>/dev/null || true
+			case "$(uname -r)" in
+				4.14.*) /usr/local/bin/wifi-autoconnect & ;;
+				*)
+					udevadm trigger --action=add --subsystem-match=net 2>/dev/null || true
+					sleep 1
+					nmcli device set wlan0 managed yes 2>/dev/null || true
+					nmcli device wifi rescan ifname wlan0 2>/dev/null || true
+					sleep 2
+					for c in $(nmcli -t -f NAME,TYPE con show | awk -F: '$2=="802-11-wireless"{print $1}'); do nmcli con up "$c" 2>/dev/null && break; done
+					;;
+			esac
+		fi
+	) > /var/log/mtk-wifi.log 2>&1 &
+	eend 0
+}
+
+stop() {
+	[ -e /dev/wmtWifi ] && printf 0 > /dev/wmtWifi 2>/dev/null || true
+}

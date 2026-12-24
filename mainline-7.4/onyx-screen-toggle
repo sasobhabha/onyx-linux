@@ -1,0 +1,54 @@
+#!/bin/sh
+LOCK_GUARD=/run/onyx-screen-toggle.lock
+exec 9>"$LOCK_GUARD"
+flock -n 9 || exit 0
+
+# --- Mainline Linux 7.4+ path (mt6370-backlight + mediatek-drm + native S3 deep sleep) ---
+if [ -w /sys/class/backlight/mt6370-backlight/brightness ]; then
+  BL=/sys/class/backlight/mt6370-backlight/brightness
+  STATE_FILE=/var/lib/onyx-brightness-74
+  CUR=$(cat "$BL" 2>/dev/null || echo 750)
+  if [ "$CUR" -gt 0 ]; then
+    mkdir -p /var/lib 2>/dev/null || true
+    printf %dn "$CUR" > "$STATE_FILE" 2>/dev/null || true
+    # Lock via stock Quickshell lockscreen BEFORE turning off panel
+    su -s /bin/sh tablet -c XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=wayland-0 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus OMARCHY_PATH=/usr/share/omarchy omarchy-shell lock lock >/dev/null 2>&1 || true
+    sleep 0.2
+    printf 0 > "$BL" 2>/dev/null || true
+    su -s /bin/sh tablet -c XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=wayland-0 wlr-randr --output DSI-1 --off 2>/dev/null || true
+    # Enter true hardware S3 deep sleep directly when unplugged
+    BAT_STAT=$(cat /sys/class/power_supply/battery/status 2>/dev/null || echo Charging)
+    if [ "$BAT_STAT" = "Discharging" ] && ! grep -q state: RUNNING /proc/asound/card*/pcm*/sub*/status 2>/dev/null; then
+      sync
+      printf mem > /sys/power/state 2>/dev/null || true
+      # Woke from S3 -> re-enable DSI-1 and let labwc/quickshell paint before lighting backlight
+      su -s /bin/sh tablet -c XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=wayland-0 wlr-randr --output DSI-1 --on 2>/dev/null || true
+      sleep 0.4
+      TARGET=$(cat "$STATE_FILE" 2>/dev/null || echo 750)
+      [ "$TARGET" -ge 100 ] 2>/dev/null || TARGET=750
+      printf %d "$TARGET" > "$BL" 2>/dev/null || true
+    fi
+  else
+    su -s /bin/sh tablet -c XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=wayland-0 wlr-randr --output DSI-1 --on 2>/dev/null || true
+    sleep 0.4
+    TARGET=$(cat "$STATE_FILE" 2>/dev/null || echo 750)
+    [ "$TARGET" -ge 100 ] 2>/dev/null || TARGET=750
+    printf %d "$TARGET" > "$BL" 2>/dev/null || true
+  fi
+  exit 0
+fi
+
+# --- 4.14.87 Legacy path ---
+BL=/sys/class/leds/lcd-backlight/brightness
+[ -w "$BL" ] || exit 0
+CUR=$(cat "$BL" 2>/dev/null || echo 0)
+if [ "$CUR" -gt 0 ]; then
+  printf %dn "$CUR" > /var/lib/onyx-brightness-414 2>/dev/null || true
+  printf 0 > "$BL" 2>/dev/null || true
+  printf 1 > /sys/class/graphics/fb0/blank 2>/dev/null || true
+else
+  printf 0 > /sys/class/graphics/fb0/blank 2>/dev/null || true
+  TARGET=$(cat /var/lib/onyx-brightness-414 2>/dev/null || echo 140)
+  [ "$TARGET" -ge 10 ] 2>/dev/null || TARGET=140
+  printf %d "$TARGET" > "$BL" 2>/dev/null || true
+fi

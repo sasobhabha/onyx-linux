@@ -1,0 +1,68 @@
+{
+  "layer": "top",
+  "position": "top",
+  "height": 44,
+  "spacing": 0,
+  "modules-left": ["custom/omarchy", "wlr/taskbar"],
+  "modules-center": ["clock"],
+  "modules-right": ["wireplumber", "custom/bluetooth", "network", "battery", "custom/power"],
+  "custom/omarchy": {
+    "format": "\ue900",
+    "on-click": "pkill fuzzel || /usr/local/bin/omarchy-touch-menu",
+    "tooltip": false
+  },
+  "wlr/taskbar": {
+    "format": "{icon}",
+    "icon-size": 22,
+    "icon-theme": "Papirus-Dark",
+    "spacing": 6,
+    "tooltip": false,
+    "on-click": "activate",
+    "on-click-middle": "close"
+  },
+  "clock": {
+    "format": "{:%H:%M}",
+    "format-alt": "{:%a %b %d  %H:%M}",
+    "tooltip": false
+  },
+  "wireplumber": {
+    "format": "{icon}",
+    "format-muted": "󰝟",
+    "format-icons": ["󰕿", "󰖀", "󰕾"],
+    "on-click": "/usr/local/bin/omarchy-settings sound &",
+    "tooltip": false
+  },
+  "custom/bluetooth": {
+    "format": "󰂯",
+    "on-click": "/usr/local/bin/omarchy-settings system &",
+    "tooltip": false
+  },
+  "network": {
+    "interface": "wlan0",
+    "format-wifi": "{icon}",
+    "format-icons": ["󰤟", "󰤢", "󰤥", "󰤨"],
+    "format-disconnected": "󰤭",
+    "on-click": "/usr/local/bin/omarchy-settings wifi &",
+    "tooltip": false
+  },
+  "battery": {
+    "bat": "battery",
+    "interval": 10,
+    "states": {
+      "warning": 20,
+      "critical": 10
+    },
+    "format": "{icon} {capacity}%",
+    "format-charging": "󰂄 {capacity}%",
+    "format-plugged": "󰚥 {capacity}%",
+    "format-full": "󰁹 100%",
+    "format-icons": ["󰁺", "󰁻", "󰁼", "󰁽", "󰁾", "󰁿", "󰂀", "󰂁", "󰂂", "󰁹"],
+    "on-click": "/usr/local/bin/omarchy-settings system &",
+    "tooltip": false
+  },
+  "custom/power": {
+    "format": "⏻",
+    "on-click": "pkill fuzzel || /usr/local/bin/onyx-power-menu",
+    "tooltip": false
+  }
+}

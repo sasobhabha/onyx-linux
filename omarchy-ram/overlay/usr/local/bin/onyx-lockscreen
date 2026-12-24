@@ -1,0 +1,16 @@
+#!/bin/sh
+# Fullscreen Omarchy PIN lockscreen wrapper (reads root-only /etc/onyx-lock.sha256
+# and passes the digest to onyx-lock-ui over stdin so nothing behind it is tappable).
+LOCKFILE=/run/onyx-locked
+[ -f "$LOCKFILE" ] && exit 0
+EXPECT=$(cat /etc/onyx-lock.sha256 2>/dev/null || true)
+[ -n "$EXPECT" ] || exit 0
+touch "$LOCKFILE"
+trap 'rm -f "$LOCKFILE"' EXIT
+
+# Hide wvkbd while locked (onyx-lock-ui has its own built-in touch PIN pad)
+WPID=$(pgrep -f wvkbd-mobintl | head -n 1)
+[ -n "$WPID" ] && kill -USR1 "$WPID" 2>/dev/null || true
+
+printf '%s\n' "$EXPECT" | su -s /bin/sh tablet -c \
+  'export PATH=/usr/local/bin:/usr/bin:/bin HOME=/home/tablet XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=wayland-0; exec /usr/local/bin/onyx-lock-ui'

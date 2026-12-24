@@ -3,7 +3,17 @@
 *.tar.gz
 *.tgz
 *.img
+*.ramdisk.gz
 *.apk
 *.ko
 kernel-fix*
 rootfs-*
+.DS_Store
+__pycache__/
+*.pyc
+
+omarchy-ram/*.zip
+omarchy-ram/*.tar.gz
+omarchy-ram/*.sha256
+omarchy-ram/mainline-out/
+omarchy-ram/fbkick-arm64

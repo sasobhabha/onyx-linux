@@ -1,0 +1,10 @@
+#!/sbin/openrc-run
+description="Accurate Li-ion OCV battery percentage daemon for amazon-onyx"
+command="/usr/local/bin/onyx-battery-gauge"
+command_background=true
+pidfile="/run/onyx-battery.pid"
+
+depend() {
+	need localmount
+	before omarchy-session
+}

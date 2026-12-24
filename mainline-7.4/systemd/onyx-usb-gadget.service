@@ -1,0 +1,11 @@
+[Unit]
+Description=USB CDC-NCM Gadget (usb0 172.16.42.1/24)
+After=local-fs.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/libexec/onyx-usb-gadget
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,62 @@
+#!/sbin/openrc-run
+description="MT6631 Bluetooth Service (BlueZ HCI bridge on Linux 7.4, Bumble daemon on 4.14)"
+
+depend() {
+	need localmount mtk-wifi dbus
+}
+
+start() {
+	case "$(uname -r)" in
+		4.14.*)
+			ebegin "Starting MT6631 userspace Bluetooth daemon (4.14)"
+			start-stop-daemon --start --background --make-pidfile \
+				--pidfile /run/onyx-bluetooth.pid \
+				--stdout /var/log/onyx-bluetooth.log \
+				--stderr /var/log/onyx-bluetooth.log \
+				--exec /usr/local/bin/onyx-bt-daemon
+			eend $?
+			;;
+		*)
+			ebegin "Starting MT6631 BlueZ HCI bridge (Linux 7.4)"
+			modprobe hci_vhci 2>/dev/null || true
+			if [ ! -e /dev/stpbt ]; then
+				modprobe bt_drv 2>/dev/null || insmod "/lib/modules/$(uname -r)/extra/bt_drv.ko" 2>/dev/null || true
+				sleep 0.5
+			fi
+			start-stop-daemon --start --background --make-pidfile \
+				--pidfile /run/onyx-bt-bridge.pid \
+				--stdout /var/log/onyx-bt-bridge.log \
+				--stderr /var/log/onyx-bt-bridge.log \
+				--exec /usr/bin/python3 -- /usr/local/bin/onyx-bt-bridge
+			i=0
+			while [ $i -lt 30 ] && [ ! -d /sys/class/bluetooth/hci0 ]; do
+				sleep 0.1
+				i=$((i + 1))
+			done
+			start-stop-daemon --start --background --make-pidfile \
+				--pidfile /run/bluetoothd.pid \
+				--stdout /var/log/bluetoothd.log \
+				--stderr /var/log/bluetoothd.log \
+				--exec /usr/lib/bluetooth/bluetoothd
+			sleep 0.5
+			bluetoothctl power on >/dev/null 2>&1 || true
+			eend 0
+			;;
+	esac
+}
+
+stop() {
+	case "$(uname -r)" in
+		4.14.*)
+			ebegin "Stopping MT6631 userspace Bluetooth daemon"
+			start-stop-daemon --stop --pidfile /run/onyx-bluetooth.pid
+			eend $?
+			;;
+		*)
+			ebegin "Stopping MT6631 BlueZ HCI bridge"
+			start-stop-daemon --stop --pidfile /run/bluetoothd.pid 2>/dev/null || true
+			start-stop-daemon --stop --pidfile /run/onyx-bt-bridge.pid 2>/dev/null || true
+			eend 0
+			;;
+	esac
+}

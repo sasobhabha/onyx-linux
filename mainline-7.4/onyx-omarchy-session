@@ -1,0 +1,249 @@
+#!/bin/sh
+# Launch Omarchy A (labwc + wlroots) on Amazon Fire HD 8 (2020, onyx) under OpenRC.
+#  - On Linux 7.4+ (/dev/dri/renderD128 + mediatek-drm): runs NATIVE Wayland DRM/KMS
+#    with Mali-G52 Panfrost hardware GPU acceleration via seatd!
+#  - On 4.14.87 (no /dev/dri): falls back to Xorg fbdev + wlroots X11/pixman.
+
+set -eu
+
+USER_NAME="${OMARCHY_USER:-tablet}"
+DISPLAY_NUM="${OMARCHY_DISPLAY:-:0}"
+VT_ARG="${OMARCHY_VT:-vt1}"
+
+# Resolve desktop user uid/gid/home.
+if ! id "$USER_NAME" >/dev/null 2>&1; then
+	echo "onyx-omarchy-session: user '$USER_NAME' does not exist" >&2
+	exit 1
+fi
+USER_UID=$(id -u "$USER_NAME")
+USER_GID=$(id -g "$USER_NAME")
+USER_HOME=$(awk -F: -v u="$USER_NAME" '$1 == u { print $6 }' /etc/passwd)
+[ -n "$USER_HOME" ] || USER_HOME="/home/$USER_NAME"
+
+# Prepare XDG_RUNTIME_DIR without systemd-logind.
+RUNTIME_DIR="/run/user/$USER_UID"
+mkdir -p "$RUNTIME_DIR"
+chown "$USER_UID:$USER_GID" "$RUNTIME_DIR"
+chmod 0700 "$RUNTIME_DIR"
+
+# Start per-user session D-Bus
+DBUS_SOCK="$RUNTIME_DIR/bus"
+rm -f "$DBUS_SOCK"
+su -s /bin/sh "$USER_NAME" -c \
+	"exec dbus-daemon --session --nofork --address='unix:path=$DBUS_SOCK'" \
+	>/var/log/omarchy-dbus.log 2>&1 &
+DBUS_PID=$!
+i=0
+while [ $i -lt 50 ] && [ ! -S "$DBUS_SOCK" ]; do
+	sleep 0.1
+	i=$((i + 1))
+done
+
+XORG_PID=""
+SEATD_PID=""
+LABWC_PID=""
+
+cleanup() {
+	trap - TERM INT HUP EXIT
+	[ -n "$LABWC_PID" ] && kill -TERM "$LABWC_PID" 2>/dev/null || true
+	[ -n "$DBUS_PID" ] && kill -TERM "$DBUS_PID" 2>/dev/null || true
+	[ -n "$XORG_PID" ] && kill -TERM "$XORG_PID" 2>/dev/null || true
+	[ -n "$SEATD_PID" ] && kill -TERM "$SEATD_PID" 2>/dev/null || true
+	wait 2>/dev/null || true
+}
+trap cleanup TERM INT HUP EXIT
+
+# Detect Linux 7.4+ native DRM/KMS + Panfrost GPU
+USE_NATIVE_DRM=0
+if [ -e /dev/dri/renderD128 ] && [ -x /usr/bin/seatd ]; then
+	# Wait up to 5s for mediatek-drm card to appear
+	for _ in $(seq 1 25); do
+		if ls /sys/class/drm/card*-DSI-* >/dev/null 2>&1; then
+			USE_NATIVE_DRM=1
+			break
+		fi
+		sleep 0.2
+	done
+fi
+
+if [ "$USE_NATIVE_DRM" -eq 1 ]; then
+	# Set MT6370 backlight to ~55% (750 / 1365)
+	if [ -w /sys/class/backlight/mt6370-backlight/brightness ]; then
+		printf '750' > /sys/class/backlight/mt6370-backlight/brightness 2>/dev/null || true
+	fi
+	# Ensure tablet user can access DRM/input via seatd
+	# Ensure udevd is running so libinput discovers Goodix touchscreen + buttons
+	UDEVD=$(command -v systemd-udevd || ls /usr/lib/systemd/systemd-udevd /sbin/udevd 2>/dev/null | head -n 1 || true)
+	if [ -n "$UDEVD" ] && ! pgrep -f udevd >/dev/null 2>&1; then
+		"$UDEVD" --daemon 2>/dev/null || true
+	fi
+	udevadm trigger --action=add --subsystem-match=input --subsystem-match=drm --subsystem-match=sound --subsystem-match=video4linux --subsystem-match=media --subsystem-match=iio 2>/dev/null || true
+	udevadm settle --timeout=5 2>/dev/null || true
+	pgrep -x iio-sensor-proxy >/dev/null 2>&1 || /usr/lib/iio-sensor-proxy >/var/log/iio-sensor-proxy.log 2>&1 &
+	# Initialize MT8168 AFE + MT6357 routes so WirePlumber UCM2 discovers Speakers + Mic
+	if [ -e /dev/snd/controlC0 ]; then
+		alsaucm -c amazon-onyx reset >/dev/null 2>&1 || true
+		amixer -c 0 sset "INT ADDA O03_O04" on >/dev/null 2>&1 || true
+		amixer -c 0 sset "O03 I05" on >/dev/null 2>&1 || true
+		amixer -c 0 sset "O04 I06" on >/dev/null 2>&1 || true
+		amixer -c 0 sset "AIN Mux" "INT ADC" >/dev/null 2>&1 || true
+		amixer -c 0 sset "O09 I03" on >/dev/null 2>&1 || true
+		amixer -c 0 sset "O10 I04" on >/dev/null 2>&1 || true
+		amixer -c 0 sset "Mic Type Mux" ACC >/dev/null 2>&1 || true
+		amixer -c 0 sset "Headphone Left Source" DAC >/dev/null 2>&1 || true
+		amixer -c 0 sset "Headphone Right Source" DAC >/dev/null 2>&1 || true
+		amixer -c 0 sset "Headphone" 10,10 >/dev/null 2>&1 || true
+		amixer -c 0 sset "Speaker" on >/dev/null 2>&1 || true
+	fi
+	chgrp video /dev/dri/card* /dev/dri/renderD* 2>/dev/null || true
+	chmod 660 /dev/dri/card* /dev/dri/renderD* 2>/dev/null || true
+	chgrp input /dev/input/event* 2>/dev/null || true
+	chmod 660 /dev/input/event* 2>/dev/null || true
+	rm -f /run/seatd.sock
+	/usr/bin/seatd -g seat >/var/log/seatd.log 2>&1 &
+	SEATD_PID=$!
+	i=0
+	while [ $i -lt 50 ] && [ ! -S /run/seatd.sock ]; do
+		sleep 0.1
+		i=$((i + 1))
+	done
+
+	# Find the mediatek-drm card path (not panfrost, not simpledrm)
+	DRM_CARD=""
+	for c in /sys/class/drm/card?; do
+		drv=$(basename "$(readlink -f "$c/device/driver" 2>/dev/null || echo none)")
+		if [ "$drv" = "mediatek-drm" ]; then
+			DRM_CARD="/dev/dri/$(basename "$c")"
+			break
+		fi
+	done
+
+	su -s /bin/sh "$USER_NAME" -c "
+export LANG='C.UTF-8'
+export SHELL='/bin/bash'
+export HOME='$USER_HOME'
+export USER='$USER_NAME'
+export PATH='/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin'
+export XDG_RUNTIME_DIR='$RUNTIME_DIR'
+export DBUS_SESSION_BUS_ADDRESS='unix:path=$DBUS_SOCK'
+export LIBSEAT_BACKEND='seatd'
+export OMARCHY_PATH='/usr/share/omarchy'
+export XDG_SESSION_TYPE='wayland'
+export XDG_CURRENT_DESKTOP='labwc'
+export WLR_BACKENDS='drm,libinput'
+export WLR_RENDERER='gles2'
+export WLR_NO_HARDWARE_CURSORS='1'
+export WLR_LIBINPUT_NO_DEVICES='1'
+[ -n '$DRM_CARD' ] && export WLR_DRM_DEVICES='$DRM_CARD'
+export WLR_RENDER_DRM_DEVICE='/dev/dri/renderD128'
+export QT_MEDIA_BACKEND='gstreamer'
+export QT_QPA_PLATFORM='wayland'
+export QT_QPA_PLATFORMTHEME='gtk3'
+export GTK_THEME='adw-gtk3-dark'
+export OMARCHY_TOUCH_MODE='1'
+export MOZ_ENABLE_WAYLAND='1'
+
+[ -x /usr/libexec/arch-ipad-first-theme ] && /usr/libexec/arch-ipad-first-theme || true
+session_config=\"\$XDG_RUNTIME_DIR/omarchy-xdg-config\"
+mkdir -p \"\$session_config/labwc\"
+export XDG_CONFIG_DIRS=\"\$HOME/.local/state/omarchy/xdg-config:\$session_config:\${XDG_CONFIG_DIRS:-/etc/xdg}\"
+
+(
+  pkill -x wireplumber pipewire-pulse pipewire 2>/dev/null || true
+  sleep 0.2
+  /usr/bin/pipewire >/tmp/pipewire.log 2>&1 &
+  sleep 0.5
+  /usr/bin/pipewire-pulse >/tmp/pipewire-pulse.log 2>&1 &
+  /usr/bin/wireplumber >/tmp/wireplumber.log 2>&1 &
+) &
+
+cd '$USER_HOME'
+exec /usr/bin/labwc -m
+" >/var/log/omarchy-labwc.log 2>&1 &
+	LABWC_PID=$!
+	wait "$LABWC_PID"
+	exit $?
+fi
+
+# --- 4.14.87 Fallback: Xorg fbdev + wlroots X11/pixman ---
+for bl in /sys/class/leds/lcd-backlight/brightness /sys/class/backlight/*/brightness; do
+	[ -w "$bl" ] && printf '140' > "$bl" 2>/dev/null || true
+done
+[ -w /sys/class/graphics/fb0/blank ] && printf '0' > /sys/class/graphics/fb0/blank 2>/dev/null || true
+
+mkdir -p /tmp/.X11-unix
+chmod 1777 /tmp/.X11-unix
+rm -f "/tmp/.X${DISPLAY_NUM#:}-lock" "/tmp/.X11-unix/X${DISPLAY_NUM#:}"
+
+Xorg "$DISPLAY_NUM" "$VT_ARG" -nolisten tcp -noreset -keeptty \
+	>/var/log/Xorg.onyx.log 2>&1 &
+XORG_PID=$!
+i=0
+while [ $i -lt 150 ] && [ ! -S "/tmp/.X11-unix/X${DISPLAY_NUM#:}" ]; do
+	kill -0 "$XORG_PID" 2>/dev/null || exit 1
+	sleep 0.1
+	i=$((i + 1))
+done
+DISPLAY="$DISPLAY_NUM" xset s off -dpms 2>/dev/null || true
+DISPLAY="$DISPLAY_NUM" xhost "+si:localuser:$USER_NAME" 2>/dev/null || true
+
+su -s /bin/sh "$USER_NAME" -c "
+export LANG='C.UTF-8'
+export SHELL='/bin/bash'
+export HOME='$USER_HOME'
+export USER='$USER_NAME'
+export PATH='/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin'
+export DISPLAY='$DISPLAY_NUM'
+export XDG_RUNTIME_DIR='$RUNTIME_DIR'
+export DBUS_SESSION_BUS_ADDRESS='unix:path=$DBUS_SOCK'
+export OMARCHY_PATH='/usr/share/omarchy'
+export XDG_SESSION_TYPE='wayland'
+export XDG_CURRENT_DESKTOP='labwc'
+export WLR_BACKENDS='x11'
+export WLR_X11_OUTPUTS='1'
+export WLR_RENDERER='pixman'
+export WLR_NO_HARDWARE_CURSORS='1'
+export WLR_LIBINPUT_NO_DEVICES='1'
+export LIBGL_ALWAYS_SOFTWARE='1'
+export QT_QUICK_BACKEND='software'
+export QT_MEDIA_BACKEND='gstreamer'
+export QT_QPA_PLATFORM='wayland'
+export QT_QPA_PLATFORMTHEME='gtk3'
+export GTK_THEME='adw-gtk3-dark'
+export QT_QUICK_FRAME_SYNCHRONOUS_HOVER_INTERVAL='-1'
+export OMARCHY_TOUCH_MODE='1'
+export MOZ_ENABLE_WAYLAND='1'
+export MALLOC_ARENA_MAX='2'
+export MALLOC_TRIM_THRESHOLD_='65536'
+
+[ -x /usr/libexec/arch-ipad-first-theme ] && /usr/libexec/arch-ipad-first-theme || true
+session_config=\"\$XDG_RUNTIME_DIR/omarchy-xdg-config\"
+mkdir -p \"\$session_config/labwc\"
+export XDG_CONFIG_DIRS=\"\$HOME/.local/state/omarchy/xdg-config:\$session_config:\${XDG_CONFIG_DIRS:-/etc/xdg}\"
+
+(
+  /usr/bin/pipewire >/tmp/pipewire.log 2>&1 &
+  sleep 0.5
+  /usr/bin/pipewire-pulse >/tmp/pipewire-pulse.log 2>&1 &
+  /usr/bin/wireplumber >/tmp/wireplumber.log 2>&1 &
+) &
+
+(
+  i=0
+  while [ \$i -lt 50 ] && [ ! -S \"\$XDG_RUNTIME_DIR/wayland-0\" ]; do
+    sleep 0.1
+    i=\$((i + 1))
+  done
+  sleep 0.3
+  WAYLAND_DISPLAY=wayland-0 wlr-randr --output X11-1 --custom-mode 800x1280 2>/dev/null || true
+  WAYLAND_DISPLAY=wayland-0 swaybg -i /var/cache/onyx-wallpaper.png -m fill >/dev/null 2>&1 &
+  WAYLAND_DISPLAY=wayland-0 waybar >/tmp/waybar.log 2>&1 &
+  WAYLAND_DISPLAY=wayland-0 /usr/local/bin/onyx-home-dock >/tmp/onyx-dock.log 2>&1 &
+  WAYLAND_DISPLAY=wayland-0 /usr/local/bin/onyx-clipboard-daemon >/tmp/onyx-clip.log 2>&1 &
+) &
+
+cd '$USER_HOME'
+exec /usr/bin/labwc -m
+" >/var/log/omarchy-labwc.log 2>&1 &
+LABWC_PID=$!
+wait "$LABWC_PID"
