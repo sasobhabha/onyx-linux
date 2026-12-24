@@ -1,0 +1,62 @@
+#!/sbin/sh
+# TWRP-flashable ROM installer for Omarchy A 0.6.3-2 + Mainline Linux 7.4 (amazon-onyx)
+# Target: Amazon Fire HD 8 Plus (2020, MT8168, 3 GiB RAM, dvt, KD/HSD panel)
+
+OUTFD="$2"
+ZIPFILE="$3"
+
+ui_print() {
+    echo "ui_print $1" > "/proc/self/fd/$OUTFD"
+    echo "ui_print" > "/proc/self/fd/$OUTFD"
+}
+
+abort() {
+    ui_print "ERROR: $1"
+    exit 1
+}
+
+ui_print "=============================================="
+ui_print " Omarchy A 0.6.3-2 + Mainline Linux 7.4"
+ui_print " Amazon Fire HD 8 Plus (2020, amazon-onyx)"
+ui_print "=============================================="
+
+BOOT_DEV="/dev/block/by-name/boot"
+[ -e "$BOOT_DEV" ] || BOOT_DEV="/dev/block/platform/soc/11230000.mmc/by-name/boot"
+[ -e "$BOOT_DEV" ] || BOOT_DEV="/dev/mmcblk0p14"
+[ -b "$BOOT_DEV" ] || abort "boot partition not found"
+
+DATA_DEV="/dev/block/by-name/userdata"
+[ -e "$DATA_DEV" ] || DATA_DEV="/dev/block/platform/soc/11230000.mmc/by-name/userdata"
+[ -e "$DATA_DEV" ] || DATA_DEV="/dev/mmcblk0p19"
+[ -b "$DATA_DEV" ] || abort "userdata partition not found"
+
+WORKDIR="/tmp/omarchy-install"
+rm -rf "$WORKDIR"
+mkdir -p "$WORKDIR" /mnt/omarchy
+
+ui_print "- Extracting U-Boot chainloader (boot.img)..."
+unzip -o "$ZIPFILE" boot.img -d "$WORKDIR" || abort "failed to extract boot.img"
+
+ui_print "- Flashing U-Boot chainloader to $BOOT_DEV..."
+dd if="$WORKDIR/boot.img" of="$BOOT_DEV" bs=1M conv=fsync || abort "failed to flash boot.img"
+
+ui_print "- Formatting $DATA_DEV as ext4..."
+umount /data 2>/dev/null || true
+umount /mnt/omarchy 2>/dev/null || true
+mke2fs -t ext4 -F -L omarchy "$DATA_DEV" || mkfs.ext4 -F -L omarchy "$DATA_DEV" || abort "failed to format userdata"
+
+ui_print "- Mounting $DATA_DEV..."
+mount -t ext4 "$DATA_DEV" /mnt/omarchy || abort "failed to mount userdata"
+
+ui_print "- Extracting Omarchy A 0.6.3-2 + Linux 7.4 rootfs (this takes 2-4 min)..."
+unzip -p "$ZIPFILE" rootfs.tar.gz | tar -xzpf - -C /mnt/omarchy || abort "failed to extract rootfs.tar.gz"
+
+mkdir -p /mnt/omarchy/proc /mnt/omarchy/sys /mnt/omarchy/dev /mnt/omarchy/run /mnt/omarchy/tmp /mnt/omarchy/var/tmp /mnt/omarchy/var/log
+chmod 1777 /mnt/omarchy/tmp /mnt/omarchy/var/tmp
+
+sync
+umount /mnt/omarchy || true
+rm -rf "$WORKDIR"
+
+ui_print "- Installation complete! Rebooting into Omarchy A..."
+exit 0
