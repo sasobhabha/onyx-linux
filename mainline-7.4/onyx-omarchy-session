@@ -77,8 +77,9 @@ if [ "$USE_NATIVE_DRM" -eq 1 ]; then
 	if [ -n "$UDEVD" ] && ! pgrep -f udevd >/dev/null 2>&1; then
 		"$UDEVD" --daemon 2>/dev/null || true
 	fi
-	udevadm trigger --action=add --subsystem-match=input --subsystem-match=drm --subsystem-match=sound --subsystem-match=video4linux --subsystem-match=media 2>/dev/null || true
+	udevadm trigger --action=add --subsystem-match=input --subsystem-match=drm --subsystem-match=sound --subsystem-match=video4linux --subsystem-match=media --subsystem-match=iio 2>/dev/null || true
 	udevadm settle --timeout=5 2>/dev/null || true
+	pgrep -x iio-sensor-proxy >/dev/null 2>&1 || /usr/lib/iio-sensor-proxy >/var/log/iio-sensor-proxy.log 2>&1 &
 	# Initialize MT8168 AFE + MT6357 routes so WirePlumber UCM2 discovers Speakers + Mic
 	if [ -e /dev/snd/controlC0 ]; then
 		alsaucm -c amazon-onyx reset >/dev/null 2>&1 || true
@@ -156,17 +157,7 @@ export XDG_CONFIG_DIRS=\"\$HOME/.local/state/omarchy/xdg-config:\$session_config
   /usr/bin/wireplumber >/tmp/wireplumber.log 2>&1 &
 ) &
 
-(
-  i=0
-  while [ \$i -lt 50 ] && [ ! -S \"\$XDG_RUNTIME_DIR/wayland-0\" ]; do
-    sleep 0.1
-    i=\$((i + 1))
-  done
-  sleep 0.3
-  WAYLAND_DISPLAY=wayland-0 /usr/local/bin/onyx-clipboard-daemon >/tmp/onyx-clip.log 2>&1 &
-) &
-
-cd "$HOME"
+cd '$USER_HOME'
 exec /usr/bin/labwc -m
 " >/var/log/omarchy-labwc.log 2>&1 &
 	LABWC_PID=$!
@@ -251,7 +242,7 @@ export XDG_CONFIG_DIRS=\"\$HOME/.local/state/omarchy/xdg-config:\$session_config
   WAYLAND_DISPLAY=wayland-0 /usr/local/bin/onyx-clipboard-daemon >/tmp/onyx-clip.log 2>&1 &
 ) &
 
-cd "$HOME"
+cd '$USER_HOME'
 exec /usr/bin/labwc -m
 " >/var/log/omarchy-labwc.log 2>&1 &
 LABWC_PID=$!

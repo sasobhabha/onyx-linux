@@ -1,0 +1,93 @@
+#!/bin/sh
+LOCK_GUARD=/run/onyx-screen-toggle.lock
+exec 9>"$LOCK_GUARD"
+flock -n 9 || exit 0
+
+# --- Mainline Linux 7.4+ path (mt6370-backlight + mediatek-drm + native S3 deep sleep) ---
+if [ -w /sys/class/backlight/mt6370-backlight/brightness ]; then
+  BL=/sys/class/backlight/mt6370-backlight/brightness
+  STATE_FILE=/var/lib/onyx-brightness-74
+  CUR=$(cat "$BL" 2>/dev/null || echo 750)
+  if [ "$CUR" -gt 0 ]; then
+    mkdir -p /var/lib 2>/dev/null || true
+    printf '%d\n' "$CUR" > "$STATE_FILE" 2>/dev/null || true
+    su -s /bin/sh tablet -c 'XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=wayland-0 OMARCHY_PATH=/usr/share/omarchy omarchy-shell lock lock' >/dev/null 2>&1 || true
+    printf '0' > "$BL" 2>/dev/null || true
+    su -s /bin/sh tablet -c 'XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=wayland-0 wlr-randr --output DSI-1 --off' 2>/dev/null || true
+    # Enter true hardware S3 deep sleep directly when unplugged!
+    BAT_STAT=$(cat /sys/class/power_supply/battery/status 2>/dev/null || echo Charging)
+    if [ "$BAT_STAT" = "Discharging" ] && ! grep -q 'state: RUNNING' /proc/asound/card*/pcm*/sub*/status 2>/dev/null; then
+      sync
+      printf 'mem' > /sys/power/state 2>/dev/null || true
+      # Woke from S3 (by Power button or RTC) -> immediately restore screen + lock!
+      su -s /bin/sh tablet -c 'XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=wayland-0 wlr-randr --output DSI-1 --on' 2>/dev/null || true
+      su -s /bin/sh tablet -c 'XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=wayland-0 OMARCHY_PATH=/usr/share/omarchy omarchy-shell lock lock' >/dev/null 2>&1 || true
+      TARGET=$(cat "$STATE_FILE" 2>/dev/null || echo 750)
+      [ "$TARGET" -ge 100 ] 2>/dev/null || TARGET=750
+      printf '%d' "$TARGET" > "$BL" 2>/dev/null || true
+    fi
+  else
+    su -s /bin/sh tablet -c 'XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=wayland-0 wlr-randr --output DSI-1 --on' 2>/dev/null || true
+    su -s /bin/sh tablet -c 'XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=wayland-0 OMARCHY_PATH=/usr/share/omarchy omarchy-shell lock lock' >/dev/null 2>&1 || true
+    TARGET=$(cat "$STATE_FILE" 2>/dev/null || echo 750)
+    [ "$TARGET" -ge 100 ] 2>/dev/null || TARGET=750
+    printf '%d' "$TARGET" > "$BL" 2>/dev/null || true
+  fi
+  exit 0
+fi
+
+# --- 4.14.87 Legacy path ---
+BL=/sys/class/leds/lcd-backlight/brightness
+STATE_FILE=/var/lib/onyx-brightness
+FB_BLANK=/sys/class/graphics/fb0/blank
+FBKICK_PID=/run/fbkick.pid
+ACC_ACTIVE=/sys/class/sensor/m_acc_misc/accactive
+WAKE_LOCK=/sys/power/wake_lock
+WAKE_UNLOCK=/sys/power/wake_unlock
+WIFI_WAS_UP=/run/onyx-wifi-was-up
+
+CUR=$(cat "$BL" 2>/dev/null || echo 140)
+if [ "$CUR" -gt 0 ]; then
+  mkdir -p /var/lib 2>/dev/null || true
+  printf '%d\n' "$CUR" > "$STATE_FILE" 2>/dev/null || true
+  printf '0' > "$BL" 2>/dev/null || true
+  [ -r "$FBKICK_PID" ] && kill -USR2 "$(cat "$FBKICK_PID")" 2>/dev/null || true
+  sleep 0.1
+  [ -w "$FB_BLANK" ] && printf '4' > "$FB_BLANK" 2>/dev/null || true
+  pkill -STOP -f 'python3 /usr/local/bin/onyx-autorotate' 2>/dev/null || true
+  [ -w "$ACC_ACTIVE" ] && printf '0\n' > "$ACC_ACTIVE" 2>/dev/null || true
+  AUDIO_PLAYING=0
+  grep -q 'state: RUNNING' /proc/asound/card*/pcm*/sub*/status 2>/dev/null && AUDIO_PLAYING=1
+  if [ "$AUDIO_PLAYING" -eq 0 ]; then
+    if ip link show wlan0 2>/dev/null | grep -q 'state UP\|UP,'; then
+      touch "$WIFI_WAS_UP"
+      pkill -STOP -x wpa_supplicant 2>/dev/null || true
+      ip link set wlan0 down 2>/dev/null || true
+    fi
+    pkill -STOP -x tailscaled 2>/dev/null || true
+    pkill -STOP -f 'onyx-battery-gauge' 2>/dev/null || true
+  fi
+  sync
+  [ "$AUDIO_PLAYING" -eq 0 ] && [ -w "$WAKE_UNLOCK" ] && printf 'onyx_screen' > "$WAKE_UNLOCK" 2>/dev/null || true
+else
+  [ -w "$WAKE_LOCK" ] && printf 'onyx_screen' > "$WAKE_LOCK" 2>/dev/null || true
+  [ -w "$FB_BLANK" ] && printf '0' > "$FB_BLANK" 2>/dev/null || true
+  sleep 0.15
+  pkill -CONT -f 'onyx-battery-gauge' 2>/dev/null || true
+  pkill -CONT -x tailscaled 2>/dev/null || true
+  [ -w "$ACC_ACTIVE" ] && printf '1\n' > "$ACC_ACTIVE" 2>/dev/null || true
+  pkill -CONT -f 'python3 /usr/local/bin/onyx-autorotate' 2>/dev/null || true
+  if [ -f "$WIFI_WAS_UP" ]; then
+    rm -f "$WIFI_WAS_UP"
+    (ip link set wlan0 up 2>/dev/null; pkill -CONT -x wpa_supplicant 2>/dev/null; sleep 2; iw dev wlan0 set power_save on 2>/dev/null) >/dev/null 2>&1 9>&- &
+  fi
+  if ! pgrep -u tablet -f '/usr/local/bin/onyx-lock-ui' >/dev/null 2>&1; then
+    /usr/local/bin/onyx-lockscreen >/tmp/onyx-lock.log 2>&1 9>&- &
+    sleep 0.8
+  fi
+  [ -r "$FBKICK_PID" ] && kill -USR1 "$(cat "$FBKICK_PID")" 2>/dev/null || true
+  sleep 0.1
+  TARGET=$(cat "$STATE_FILE" 2>/dev/null || echo 140)
+  [ "$TARGET" -ge 25 ] 2>/dev/null || TARGET=140
+  printf '%d' "$TARGET" > "$BL" 2>/dev/null || true
+fi
